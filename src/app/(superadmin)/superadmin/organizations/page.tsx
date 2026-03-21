@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
@@ -16,6 +16,9 @@ interface Org {
 
 export default function SuperadminOrganizationsPage() {
   const { toast } = useToast();
+  // Keep a stable ref to toast so it never needs to be a useCallback dependency
+  const toastRef = useRef(toast);
+  useEffect(() => { toastRef.current = toast; });
 
   const [orgs, setOrgs]           = useState<Org[]>([]);
   const [loading, setLoading]     = useState(true);
@@ -25,20 +28,30 @@ export default function SuperadminOrganizationsPage() {
   const [errors, setErrors]       = useState<Record<string, string>>({});
   const [copiedId, setCopiedId]   = useState<string | null>(null);
 
-  const fetchOrgs = useCallback(async () => {
+  // Stable fetchOrgs — no toast in deps, uses AbortController to cancel on unmount/sign-out
+  const fetchOrgs = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     try {
-      const res  = await fetch('/api/superadmin/organizations');
+      const res  = await fetch('/api/superadmin/organizations', { signal });
+      // 401 means we are signing out — silently ignore
+      if (res.status === 401) return;
+      if (!res.ok) throw new Error('non-ok');
       const data = await res.json();
       setOrgs(data.organizations ?? []);
-    } catch {
-      toast({ title: 'Failed to load organisations', variant: 'destructive' });
+    } catch (err: unknown) {
+      // AbortError fires on unmount or sign-out navigation — suppress it
+      if (err instanceof Error && err.name === 'AbortError') return;
+      toastRef.current({ title: 'Error loading Organizations', variant: 'destructive' });
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, []); // empty deps — deliberately stable
 
-  useEffect(() => { fetchOrgs(); }, [fetchOrgs]);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchOrgs(controller.signal);
+    return () => controller.abort(); // cancel on unmount (including during sign-out)
+  }, [fetchOrgs]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,7 +77,7 @@ export default function SuperadminOrganizationsPage() {
       toast({ title: 'Organisation created!', description: `Join code: ${data.organization.join_code}` });
       setFormData({ name: '', domain: '' });
       setShowForm(false);
-      fetchOrgs();
+      fetchOrgs(); // no signal — intentional one-off refresh
     } catch {
       toast({ title: 'Error creating organisation', variant: 'destructive' });
     } finally {

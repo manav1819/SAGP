@@ -12,6 +12,7 @@ import {
   LogOut,
   Flame,
   Swords,
+  Gamepad2,
 } from 'lucide-react';
 
 const NAV_ITEMS = [
@@ -24,6 +25,11 @@ const NAV_ITEMS = [
     label: 'Modules',
     href: '/modules',
     icon: BookOpen,
+  },
+  {
+    label: 'Games',
+    href: '/games',
+    icon: Gamepad2,
   },
   {
     label: 'Leaderboard',
